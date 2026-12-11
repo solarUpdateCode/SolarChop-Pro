@@ -1,0 +1,83 @@
+name: Build & Release SolarChop Installers
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure CMake (Windows x64)
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build VST3 & Standalone (Release)
+        run: cmake --build build --config Release --parallel
+
+      - name: Build Inno Setup Installer
+        run: iscc installer/windows/solarchop_setup.iss
+
+      - name: Upload Windows Installer Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SolarChop-Windows-Installer
+          path: installer/windows/Output/SolarChop-Setup-1.0.0-Win64.exe
+
+  build-macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure CMake (macOS Universal)
+        run: cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build VST3, AU & Standalone (Release)
+        run: cmake --build build --config Release --parallel
+
+      - name: Build macOS Universal PKG & DMG
+        run: |
+          chmod +x installer/macos/build_pkg.sh
+          ./installer/macos/build_pkg.sh
+
+      - name: Upload macOS Installer Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SolarChop-macOS-Installers
+          path: |
+            installer/macos/SolarChop-1.0.0-macOS-Installer.pkg
+            installer/macos/SolarChop-1.0.0-macOS-Universal.dmg
+
+  publish-release:
+    needs: [ build-windows, build-macos ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Windows Installer
+        uses: actions/download-artifact@v4
+        with:
+          name: SolarChop-Windows-Installer
+          path: release-assets
+
+      - name: Download macOS Installers
+        uses: actions/download-artifact@v4
+        with:
+          name: SolarChop-macOS-Installers
+          path: release-assets
+
+      - name: Publish GitHub Release v1.0.0
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: SolarChop v1.0.0 (Windows x64 & macOS Universal)
+          make_latest: true
+          generate_release_notes: true
+          files: |
+            release-assets/SolarChop-Setup-1.0.0-Win64.exe
+            release-assets/SolarChop-1.0.0-macOS-Installer.pkg
+            release-assets/SolarChop-1.0.0-macOS-Universal.dmg
